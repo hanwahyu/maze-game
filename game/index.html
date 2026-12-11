@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Maze</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2340; }
+  #game { position: fixed; inset: 0; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Top bar: level, timer, steps, embers, stars, and the buttons. */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0; height: 56px;
+    display: flex; align-items: center; gap: 18px; padding: 0 16px;
+    background: rgba(10, 14, 30, 0.72); color: #e8dcc0;
+    font: 500 14px system-ui, -apple-system, sans-serif;
+    border-bottom: 1px solid rgba(242, 181, 68, 0.25);
+    z-index: 5; backdrop-filter: blur(4px);
+  }
+  #hud .brand { font: 700 17px Georgia, serif; letter-spacing: 2px; color: #f2b544; white-space: nowrap; }
+  #hud .stat { white-space: nowrap; }
+  #hud .stat b { color: #fff3c4; font-weight: 650; }
+  #hud .spacer { flex: 1; }
+  #hud button {
+    background: rgba(242, 181, 68, 0.14); color: #ffe9a8;
+    border: 1px solid rgba(242, 181, 68, 0.45); border-radius: 8px;
+    padding: 6px 10px; font: 600 13px system-ui, sans-serif; cursor: pointer;
+  }
+  #hud button:hover { background: rgba(242, 181, 68, 0.3); }
+
+  /* Toast: a short message under the bar. */
+  #toast {
+    position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
+    background: rgba(10, 14, 30, 0.88); color: #ffe9a8;
+    border: 1px solid rgba(242, 181, 68, 0.5); border-radius: 999px;
+    padding: 8px 18px; font: 600 14px system-ui, sans-serif;
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 6;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  /* Overlays: title, win, help. */
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(6, 8, 18, 0.62); z-index: 10;
+  }
+  .overlay.hidden { display: none; }
+  .card {
+    background: #141a33; border: 1px solid rgba(242, 181, 68, 0.5); border-radius: 16px;
+    padding: 28px 34px; max-width: 520px; width: min(92vw, 520px); text-align: center;
+    color: #e8dcc0; font: 400 15px/1.55 system-ui, sans-serif;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  }
+  .card h1 {
+    margin: 0 0 4px; font: 700 42px Georgia, serif; letter-spacing: 4px; color: #f2b544;
+  }
+  .card h2 { margin: 0 0 8px; font: 700 30px Georgia, serif; color: #ffd66e; }
+  .card .tag { color: #b9c4e8; margin: 0 0 16px; }
+  .card .big { font: 700 20px Georgia, serif; color: #fff3c4; margin: 10px 0 2px; }
+  .card .dim { color: #9aa7d4; font-size: 13px; }
+  .card .stars { font-size: 30px; letter-spacing: 6px; color: #ffd66e; margin: 6px 0; }
+  .card .row { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  .card button {
+    background: #f2b544; color: #1a1405; border: none; border-radius: 10px;
+    padding: 11px 20px; font: 700 15px system-ui, sans-serif; cursor: pointer;
+  }
+  .card button.ghost { background: transparent; color: #ffe9a8; border: 1px solid rgba(242, 181, 68, 0.5); }
+  .card button:hover { filter: brightness(1.1); }
+  .card .levels { display: flex; gap: 8px; justify-content: center; margin: 14px 0 4px; flex-wrap: wrap; }
+  .card .levels button { padding: 8px 12px; font-size: 13px; }
+  .card .levels button.on { background: #ffd66e; }
+  .card kbd {
+    background: #232c4a; border: 1px solid #3a4a7d; border-bottom-width: 2px; border-radius: 5px;
+    padding: 1px 6px; font: 600 12px system-ui, sans-serif; color: #fff3c4;
+  }
+  .card .keys { text-align: left; display: inline-block; margin-top: 8px; }
+  .card .keys div { margin: 5px 0; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Lantern Maze: guide the lantern-bearer through the maze, collect three embers, and reach the Sun Gate"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<header id="hud">
+  <span class="brand">🏮 LANTERN MAZE</span>
+  <span class="stat" id="hud-level">Level 1 · First Light</span>
+  <span class="stat">⏱ <b id="hud-time">0:00.0</b></span>
+  <span class="stat"><b id="hud-steps">Steps 0 / par 0</b></span>
+  <span class="stat" id="hud-embers">Embers ○ ○ ○</span>
+  <span class="stat" id="hud-stars"></span>
+  <span class="spacer"></span>
+  <button id="btn-restart" type="button" title="Restart this maze (R)">↻ Restart</button>
+  <button id="btn-newmaze" type="button" title="A brand-new maze (N)">🎲 New maze</button>
+  <button id="btn-sound" type="button" title="Mute (M)">🔊 Sound</button>
+  <button id="btn-help" type="button" title="How to play (H)">? Help</button>
+</header>
+
+<div id="toast" role="status"></div>
+
+<div class="overlay" id="overlay-title">
+  <div class="card">
+    <h1>🏮 LANTERN MAZE</h1>
+    <p class="tag">A little light in the dark. Find the three embers, wake the Sun Gate, and walk out — before your steps run away with you.</p>
+    <div class="keys">
+      <div><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — walk (hold to keep walking)</div>
+      <div>Click a neighbouring square — step into it</div>
+      <div><kbd>R</kbd> restart &nbsp;·&nbsp; <kbd>N</kbd> new maze &nbsp;·&nbsp; <kbd>M</kbd> sound &nbsp;·&nbsp; <kbd>H</kbd> help</div>
+    </div>
+    <p class="dim">The map in the corner fills in as you explore. The gate stays sealed until all three embers are home. Beat the par for three stars.</p>
+    <div class="levels">
+      <button class="level-btn on" data-level="0" type="button">1 · First Light</button>
+      <button class="level-btn" data-level="1" type="button">2 · Hedge Rows</button>
+      <button class="level-btn" data-level="2" type="button">3 · Twilight Turn</button>
+      <button class="level-btn" data-level="3" type="button">4 · Deep Dark</button>
+      <button class="level-btn" data-level="4" type="button">5 · The Long Night</button>
+    </div>
+    <div class="row"><button id="btn-start" type="button">Light the lantern →</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="overlay-win">
+  <div class="card">
+    <h2 id="win-title">Level complete!</h2>
+    <p class="tag" id="win-sub"></p>
+    <div class="stars" id="win-stars">★★★</div>
+    <p class="big" id="win-time">0:00.0</p>
+    <p class="dim" id="win-steps">0 steps</p>
+    <div class="row">
+      <button id="btn-win-next" type="button">Next level →</button>
+      <button id="btn-win-retry" class="ghost" type="button">↻ Run it again</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="overlay-help">
+  <div class="card">
+    <h2>How to play</h2>
+    <div class="keys">
+      <div><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — walk. Hold a key to keep walking.</div>
+      <div>Click a neighbouring open square — step into it.</div>
+      <div>Collect all <b>3 embers</b> (amber diamonds) to unseal the <b>Sun Gate</b> (gold circle).</div>
+      <div>Step onto the open gate to finish the level.</div>
+      <div>The <b>map</b> (top right) only shows cells you have visited — it fills as you go.</div>
+      <div>Your run is timed and counted: beat the <b>par</b> step count for three stars.</div>
+      <div><kbd>R</kbd> restart &nbsp;·&nbsp; <kbd>N</kbd> new maze &nbsp;·&nbsp; <kbd>M</kbd> sound &nbsp;·&nbsp; <kbd>Esc</kbd> close this help</div>
+    </div>
+    <div class="row"><button id="btn-help-close" type="button">Got it</button></div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
