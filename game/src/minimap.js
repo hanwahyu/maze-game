@@ -1,97 +1,182 @@
-// minimap.js — the map that fills as you go.
+// minimap.js — the fog-of-war map that fills as you explore.
 //
-// The minimap shows only what the lantern-bearer has seen: a cell is drawn
-// once the player has stood in it (or next to it), so the map grows with the
-// run. The player is a bright dot, the Sun Gate a gold dot once its cell is
-// seen, and an ember a small amber dot once its cell is seen. Unseen cells
-// stay dark — the map is a record of where you have been, not a spoiler.
+// The minimap inks only cells the bearer has actually seen (a small radius
+// around every step). Explored corridors are warm parchment-dark, walls are
+// pale strokes, embers and the Sun Gate appear once seen, chalk is a pale X,
+// moon wells are teal dots, and the bearer is a gold flame-dot with a halo.
+// Unseen maze is simply not drawn — the blank is the point.
 
-/** Draw the minimap in the top-right of the canvas; returns its rectangle. */
-export function drawMinimap(ctx, game, canvasWidth) {
-  const { maze, player } = game;
-  const size = 168;
-  const pad = 14;
-  const x0 = canvasWidth - size - pad;
-  const y0 = 92; // clear of the 56px HUD bar
-  const cell = size / Math.max(maze.cols, maze.rows);
-  const w = cell * maze.cols;
-  const h = cell * maze.rows;
-  const ox = x0 + (size - w) / 2;
-  const oy = y0 + (size - h) / 2;
+import { key } from './maze.js';
 
-  ctx.save();
-  // Panel.
-  ctx.fillStyle = 'rgba(10, 14, 30, 0.82)';
-  roundRect(ctx, x0 - 8, y0 - 26, size + 16, size + 34, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(242, 181, 68, 0.35)';
-  ctx.lineWidth = 1;
-  roundRect(ctx, x0 - 8, y0 - 26, size + 16, size + 34, 10);
-  ctx.stroke();
-  ctx.fillStyle = '#e8dcc0';
-  ctx.font = '600 11px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('M A P', x0 - 2, y0 - 14);
-
-  // Seen cells: floor where explored, walls as thin dark lines.
-  for (let y = 0; y < maze.rows; y++) {
-    for (let x = 0; x < maze.cols; x++) {
-      if (!game.seen[y][x]) continue;
-      ctx.fillStyle = 'rgba(120, 140, 200, 0.5)';
-      ctx.fillRect(ox + x * cell, oy + y * cell, cell + 0.5, cell + 0.5);
+/**
+ * Reveal cells within `radius` (Chebyshev, through walls — it is light,
+ * not line of sight) of a position into the explored set.
+ * Returns how many cells were newly inked.
+ */
+export function revealAround(maze, explored, cx, cy, radius) {
+  let added = 0;
+  const r = Math.ceil(radius);
+  for (let y = cy - r; y <= cy + r; y++) {
+    for (let x = cx - r; x <= cx + r; x++) {
+      if (!maze.inside(x, y)) continue;
+      if (Math.hypot(x - cx, y - cy) > radius + 0.35) continue;
+      const k = key(x, y);
+      if (!explored.has(k)) {
+        explored.add(k);
+        added++;
+      }
     }
   }
-  ctx.strokeStyle = 'rgba(8, 12, 26, 0.9)';
-  ctx.lineWidth = 1;
-  for (let y = 0; y < maze.rows; y++) {
-    for (let x = 0; x < maze.cols; x++) {
-      if (!game.seen[y][x]) continue;
-      const c = maze.cells[y][x];
-      const px = ox + x * cell;
-      const py = oy + y * cell;
-      ctx.beginPath();
-      if (c.walls.north) { ctx.moveTo(px, py); ctx.lineTo(px + cell, py); }
-      if (c.walls.south) { ctx.moveTo(px, py + cell); ctx.lineTo(px + cell, py + cell); }
-      if (c.walls.west) { ctx.moveTo(px, py); ctx.lineTo(px, py + cell); }
-      if (c.walls.east) { ctx.moveTo(px + cell, py); ctx.lineTo(px + cell, py + cell); }
-      ctx.stroke();
-    }
-  }
-  // Embers and the gate, only where their cell has been seen.
-  for (const e of maze.embers) {
-    if (e.taken || !game.seen[e.y][e.x]) continue;
-    ctx.fillStyle = '#f7c44e';
-    ctx.fillRect(ox + (e.x + 0.5) * cell - 2, oy + (e.y + 0.5) * cell - 2, 4, 4);
-  }
-  if (game.seen[maze.exit.y][maze.exit.x]) {
-    ctx.fillStyle = game.embersLeft === 0 ? '#ffd66e' : '#8a7a52';
-    ctx.beginPath();
-    ctx.arc(ox + (maze.exit.x + 0.5) * cell, oy + (maze.exit.y + 0.5) * cell, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // The player: a bright dot with a soft ring.
-  const px = ox + (player.cell.x + 0.5) * cell;
-  const py = oy + (player.cell.y + 0.5) * cell;
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#f2b544';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(px, py, 5.5, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-  return { x: x0 - 8, y: y0 - 26, w: size + 16, h: size + 34 };
+  return added;
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+/** Fraction of the maze inked so far, 0..1. */
+export function exploredRatio(maze, explored) {
+  return explored.size / (maze.w * maze.h);
+}
+
+/** Draw the minimap into its square canvas. */
+export function drawMinimap(ctx, maze, view) {
+  const size = ctx.canvas.width;
+  const pad = 10;
+  const cell = (size - pad * 2) / Math.max(maze.w, maze.h);
+  const ox = (size - cell * maze.w) / 2;
+  const oy = (size - cell * maze.h) / 2;
+  const t = view.time;
+
+  ctx.clearRect(0, 0, size, size);
+  // Parchment-dark backing with a faint border grid.
+  ctx.fillStyle = '#0a0e24';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(120,134,190,0.14)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= maze.w; i += 5) {
+    ctx.beginPath();
+    ctx.moveTo(ox + i * cell, oy);
+    ctx.lineTo(ox + i * cell, oy + maze.h * cell);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ox, oy + i * cell);
+    ctx.lineTo(ox + maze.w * cell, oy + i * cell);
+    ctx.stroke();
+  }
+
+  // Explored floor.
+  for (let y = 0; y < maze.h; y++) {
+    for (let x = 0; x < maze.w; x++) {
+      if (!view.explored.has(key(x, y))) continue;
+      ctx.fillStyle = (x + y) % 2 ? '#2c3763' : '#323e6e';
+      ctx.fillRect(ox + x * cell, oy + y * cell, cell, cell);
+    }
+  }
+
+  // Walls of explored cells (and the rim of their unexplored neighbours,
+  // so the frontier reads as a hedge line, not a void).
+  ctx.strokeStyle = 'rgba(214,224,255,0.85)';
+  ctx.lineWidth = Math.max(1.4, cell * 0.16);
+  ctx.lineCap = 'square';
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  for (let y = 0; y < maze.h; y++) {
+    for (let x = 0; x < maze.w; x++) {
+      if (!view.explored.has(key(x, y))) continue;
+      const c = maze.cell(x, y);
+      const px = ox + x * cell;
+      const py = oy + y * cell;
+      if (c.walls.n) { ctx.moveTo(px, py); ctx.lineTo(px + cell, py); }
+      if (c.walls.w) { ctx.moveTo(px, py); ctx.lineTo(px, py + cell); }
+      if (c.walls.s) { ctx.moveTo(px, py + cell); ctx.lineTo(px + cell, py + cell); }
+      if (c.walls.e) { ctx.moveTo(px + cell, py); ctx.lineTo(px + cell, py + cell); }
+    }
+  }
+  ctx.stroke();
+
+  const centre = (cx, cy) => ({ x: ox + (cx + 0.5) * cell, y: oy + (cy + 0.5) * cell });
+
+  // Moon wells, once seen.
+  for (const pair of maze.wells) {
+    for (const spot of [pair.a, pair.b]) {
+      if (!view.explored.has(key(spot.x, spot.y))) continue;
+      const p = centre(spot.x, spot.y);
+      ctx.fillStyle = '#57d8c9';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(2.4, cell * 0.26), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Chalk marks.
+  ctx.strokeStyle = 'rgba(240,236,220,0.95)';
+  ctx.lineWidth = Math.max(1.4, cell * 0.14);
+  for (const k of view.chalk) {
+    const [cx, cy] = k.split(',').map(Number);
+    const p = centre(cx, cy);
+    const r = Math.max(2.2, cell * 0.26);
+    ctx.beginPath();
+    ctx.moveTo(p.x - r, p.y - r); ctx.lineTo(p.x + r, p.y + r);
+    ctx.moveTo(p.x + r, p.y - r); ctx.lineTo(p.x - r, p.y + r);
+    ctx.stroke();
+  }
+
+  // Embers still burning, once seen.
+  for (const ember of maze.embers) {
+    if (ember.taken || !view.explored.has(key(ember.x, ember.y))) continue;
+    const p = centre(ember.x, ember.y);
+    const r = Math.max(3, cell * 0.34) * (1 + Math.sin(t * 3.4) * 0.12);
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - r);
+    ctx.lineTo(p.x + r * 0.72, p.y);
+    ctx.lineTo(p.x, p.y + r);
+    ctx.lineTo(p.x - r * 0.72, p.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // The Sun Gate, once seen: gold ring, brighter when open.
+  if (view.explored.has(key(maze.gate.x, maze.gate.y))) {
+    const p = centre(maze.gate.x, maze.gate.y);
+    const r = Math.max(4.5, cell * 0.46);
+    if (view.gateOpen) {
+      const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 2.4);
+      halo.addColorStop(0, 'rgba(255,214,110,0.6)');
+      halo.addColorStop(1, 'rgba(255,214,110,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = view.gateOpen ? '#ffd66e' : '#c8a24a';
+    ctx.lineWidth = Math.max(2, cell * 0.18);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = view.gateOpen ? '#ffe9a8' : '#8b96c4';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // The bearer: gold dot, white heart, soft halo.
+  const p = centre(view.player.x, view.player.y);
+  const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, cell * 1.5);
+  halo.addColorStop(0, 'rgba(255,214,110,0.55)');
+  halo.addColorStop(1, 'rgba(255,214,110,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, cell * 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffd66e';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, Math.max(3, cell * 0.3), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff6d8';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, Math.max(1.4, cell * 0.14), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Compass whisper, so the map feels like a map.
+  ctx.fillStyle = 'rgba(169,180,220,0.8)';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', size - 12, 16);
 }

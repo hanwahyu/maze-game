@@ -1,70 +1,129 @@
-// hud.js — the top bar: timer, steps, embers, level, and the toast line.
+// hud.js — the top bar, the side panel, toasts and feat banners.
 //
-// The HUD is plain DOM over the canvas, so its text stays crisp at any size.
-// The timer runs only while a level is being played, and the step counter
-// shows the run's steps against the level's par, so a careful run is visible
-// at a glance.
+// DOM over canvas, so numbers stay crisp. The panel is the game's memory:
+// minimap, this run's numbers, the five-floor ladder with stars, and the
+// twelve feats — every system visible at once, all the time.
 
-/** Format milliseconds as M:SS.t (tenths). */
-export function formatTime(ms) {
-  const total = Math.max(0, Math.floor(ms / 100));
-  const minutes = Math.floor(total / 600);
-  const seconds = Math.floor((total % 600) / 10);
-  const tenths = total % 10;
-  return `${minutes}:${String(seconds).padStart(2, '0')}.${tenths}`;
-}
+import { FLOORS, TOTAL_STARS, formatTime } from './levels.js';
+import { FEATS } from './feats.js';
+import { totalStars } from './save.js';
 
-/** Stars for a finished run: 3 for a near-par run, 2 for a decent one, else 1. */
-export function starsFor(steps, par) {
-  if (steps <= Math.ceil(par * 1.15)) return 3;
-  if (steps <= Math.ceil(par * 1.7)) return 2;
-  return 1;
-}
+const $ = (id) => document.getElementById(id);
 
-/** The HUD element handles, looked up once. */
 export function bindHud() {
-  const $ = (id) => document.getElementById(id);
   return {
-    level: $('hud-level'),
-    timer: $('hud-time'),
-    steps: $('hud-steps'),
-    embers: $('hud-embers'),
-    stars: $('hud-stars'),
-    toast: $('toast'),
-    soundBtn: $('btn-sound'),
-    helpBtn: $('btn-help'),
-    restartBtn: $('btn-restart'),
-    newMazeBtn: $('btn-newmaze'),
+    floor: $('hud-floor'), time: $('hud-time'), steps: $('hud-steps'),
+    embers: $('hud-embers'), stars: $('hud-stars'), toast: $('toast'),
+    status: $('status'),
+    pFloor: $('p-floor'), pTime: $('p-time'), pSteps: $('p-steps'),
+    pExplored: $('p-explored'), pBumps: $('p-bumps'), pBack: $('p-back'),
+    pBest: $('p-best'), parBar: $('par-bar'), embersRow: $('embers-row'),
+    ladder: $('ladder'), featlist: $('featlist'), featCount: $('feat-count'),
+    totalStars: $('p-total-stars'), endlessBest: $('p-endless-best'),
+    mapNote: $('map-note'),
+    sparkBtn: $('tool-spark'), chalkBtn: $('tool-chalk'),
+    hintBtn: $('btn-hint'), soundBtn: $('btn-sound'),
+    featBanner: $('featbanner'),
   };
 }
 
-export class Hud {
-  constructor() {
-    this.el = bindHud();
-    this.toastTimer = null;
-  }
+let toastTimer = null;
+/** A short message under the top bar; also spoken to assistive tech. */
+export function showToast(hud, message, ms = 2600) {
+  hud.toast.textContent = message;
+  hud.toast.classList.add('show');
+  hud.status.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => hud.toast.classList.remove('show'), ms);
+}
 
-  /** Refresh the numbers from the game state. */
-  update(game) {
-    const level = game.level;
-    this.el.level.textContent = `Level ${game.levelIndex + 1} · ${level.name}`;
-    this.el.timer.textContent = formatTime(game.elapsedMs);
-    this.el.steps.textContent = `Steps ${game.steps} / par ${game.maze.par}`;
-    const dots = [];
-    for (let i = 0; i < 3; i++) {
-      dots.push(i < 3 - game.embersLeft ? '●' : '○');
-    }
-    this.el.embers.textContent = `Embers ${dots.join(' ')}`;
-    this.el.stars.textContent = game.starsEarned > 0 ? '★'.repeat(game.starsEarned) : '';
-    this.el.soundBtn.textContent = game.sounds.muted ? '🔇 Sound' : '🔊 Sound';
-  }
+let featTimer = null;
+/** The feat banner: name and promise, low over the maze, then gone. */
+export function showFeatBanner(hud, feat) {
+  hud.featBanner.querySelector('.n').textContent = `✦ ${feat.name}`;
+  hud.featBanner.querySelector('.d').textContent = feat.desc;
+  hud.featBanner.classList.add('show');
+  hud.status.textContent = `Feat earned: ${feat.name}. ${feat.desc}`;
+  clearTimeout(featTimer);
+  featTimer = setTimeout(() => hud.featBanner.classList.remove('show'), 3400);
+}
 
-  /** A short message under the top bar; it fades on its own. */
-  toast(message, ms = 2600) {
-    const el = this.el.toast;
-    el.textContent = message;
-    el.classList.add('show');
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+const emberIcons = (got, total) =>
+  Array.from({ length: total }, (_, i) => (i < got ? '◆' : '○')).join(' ');
+const starIcons = (n) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
+
+/** Refresh every number that changes while walking. Cheap; called per frame-ish. */
+export function updateRunHud(hud, run, save) {
+  const floorLabel = run.endlessDepth > 0
+    ? `☾ ${run.spec.name}`
+    : `Floor ${run.floorIndex + 1} · ${run.spec.name}`;
+  hud.floor.textContent = floorLabel;
+  hud.pFloor.textContent = floorLabel;
+  const time = formatTime(run.elapsedMs);
+  hud.time.textContent = time;
+  hud.pTime.textContent = time;
+  hud.steps.textContent = `${run.steps} / par ${run.par}`;
+  hud.pSteps.textContent = `${run.steps} / ${run.par}${run.steps > run.par ? ` (+${run.steps - run.par})` : ''}`;
+  hud.embers.textContent = `Embers ${emberIcons(run.embersGot, run.embersTotal)}`;
+  hud.embersRow.textContent = emberIcons(run.embersGot, run.embersTotal);
+  hud.stars.textContent = `★ ${totalStars(save)}/${TOTAL_STARS}`;
+  hud.pExplored.textContent = `${Math.round(run.exploredRatio * 100)}%`;
+  hud.pBumps.textContent = String(run.bumps);
+  hud.pBack.textContent = String(run.backtracks);
+  const fill = hud.parBar.querySelector('i');
+  fill.style.width = `${Math.min(100, (run.steps / Math.max(1, run.par)) * 100)}%`;
+  hud.parBar.classList.toggle('over', run.steps > run.par);
+  hud.sparkBtn.textContent = `✦ Spark hint ×${run.sparksLeft}`;
+  hud.sparkBtn.disabled = run.sparksLeft <= 0;
+  hud.hintBtn.textContent = `✦ Spark ×${run.sparksLeft}`;
+  hud.hintBtn.disabled = run.sparksLeft <= 0;
+  hud.chalkBtn.textContent = `Chalk mark ×${run.chalkCount} (C)`;
+  hud.mapNote.textContent = run.gateOpen
+    ? 'The Sun Gate is open — the gold ring on the map is your way out.'
+    : `Only corridors you have walked are inked. ${run.embersTotal - run.embersGot} ember(s) still burn somewhere in the blank.`;
+  hud.pBest.textContent = run.endlessDepth > 0
+    ? (save.endlessBest > 0 ? `depth ${save.endlessBest}` : '—')
+    : bestLabel(save, run.floorIndex);
+}
+
+function bestLabel(save, floorIndex) {
+  const stars = save.bestStars[floorIndex] || 0;
+  const time = save.bestTimeMs[floorIndex];
+  if (!stars && time == null) return '—';
+  return `${starIcons(stars)} · ${time == null ? '—' : formatTime(time)}`;
+}
+
+/** The five-floor ladder with stars and best times; click to jump floors. */
+export function renderLadder(hud, save, currentFloor, onPick) {
+  hud.ladder.innerHTML = '';
+  FLOORS.forEach((floor, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `rung${i === currentFloor ? ' on' : ''}`;
+    const best = save.bestTimeMs[i];
+    btn.innerHTML =
+      `<span class="no">${i + 1}</span>` +
+      `<span class="nm">${floor.name}<small>${floor.w}×${floor.h} · ${floor.embers} embers` +
+      `${best == null ? '' : ` · best ${formatTime(best)}`}</small></span>` +
+      `<span class="st">${starIcons(save.bestStars[i] || 0)}</span>`;
+    btn.title = floor.blurb;
+    btn.addEventListener('click', () => onPick(i));
+    hud.ladder.appendChild(btn);
+  });
+  hud.totalStars.textContent = `★ ${totalStars(save)} / ${TOTAL_STARS}`;
+  hud.endlessBest.textContent = save.endlessBest > 0
+    ? `floor ${save.endlessBest}` : (save.campaignDone ? 'unlocked' : 'clear floor 5');
+}
+
+/** All twelve feats, earned lit, unearned dim — the meta-game at a glance. */
+export function renderFeats(hud, save) {
+  hud.featlist.innerHTML = '';
+  for (const feat of FEATS) {
+    const got = save.feats.includes(feat.id);
+    const row = document.createElement('div');
+    row.className = `feat${got ? ' got' : ''}`;
+    row.innerHTML = `<span class="dot">${got ? '✦' : '○'}</span><span><b>${feat.name}</b> — ${feat.desc}</span>`;
+    hud.featlist.appendChild(row);
   }
+  hud.featCount.textContent = `· ${save.feats.length}/${FEATS.length}`;
 }

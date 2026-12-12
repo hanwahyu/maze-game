@@ -1,10 +1,12 @@
-# Lantern Maze
+# Wick & Gate
 
 [![make.fun · best-maze-game-20261212-1200](https://make.fun/badge/best-maze-game-20261212-1200.svg)](https://make.fun/bounty/best-maze-game-20261212-1200?utm_source=github&utm_medium=readme&utm_campaign=best-maze-game-20261212-1200)
 [![rank](https://make.fun/badge/best-maze-game-20261212-1200/hanwahyu/maze-game/rank.svg)](https://make.fun/bounty/best-maze-game-20261212-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-maze-game-20261212-1200)
 [![reward](https://make.fun/badge/best-maze-game-20261212-1200/hanwahyu/maze-game/reward.svg)](https://make.fun/bounty/best-maze-game-20261212-1200?utm_source=github&utm_medium=readme&utm_campaign=best-maze-game-20261212-1200)
 
-An original maze game: you are a lantern-bearer crossing five hand-grown mazes in the dark. Collect all 3 embers in each maze to unseal the golden Sun Gate and escape. A run is timed and counted (steps vs par, 1–3 stars), and a fog-of-war minimap fills in only as you explore.
+**WICK & GATE: carry the last light through 5 fogged labyrinths — gather 3 embers a floor to unseal the Sun Gate, beat par, fill the minimap, earn 15 stars, 12 feats, then endless night.**
+
+An original maze game. You carry the last lit wick through five hedge-dark labyrinths (9×9 up to 25×25). On every floor, gather **3 embers** to unseal the golden **Sun Gate** and step through it. Every run is **timed and counted**: steps against par earn 1–3 stars a floor, 15 in all. The **minimap inks only where you have explored**, so the map fills as you go — and the blank is where the embers hide.
 
 ## Play it
 
@@ -15,27 +17,34 @@ node serve.ts
 # then open http://localhost:8080
 ```
 
-No network request, no build step — the game is plain static files.
+No network request, no build step — the game is plain static files, and progress (best stars, best times, feats) is saved in `localStorage`.
 
 ## Controls
 
-- **Arrow keys / WASD** — walk (hold to keep walking)
-- **Click a neighbouring cell** — step there
-- **R** — restart the level · **N** — new maze · **M** — mute · **H** — help
+- **WASD / arrow keys** — walk (hold to keep walking)
+- **Click a corridor** — walk there; **right-click** — chalk a cell
+- **F** — spark hint (few charges: lights the true path for a breath)
+- **C** — chalk mark · **R** — restart floor · **N** — new maze
+- **M** — sound · **H** — help · **Esc** — title
 
-## The mazes
+## Depth
 
-Five levels, 9×9 up to 25×25: First Light, Hedge Rows, Twilight Turn, Deep Dark, The Long Night. Each maze is generated fresh (seeded recursive backtracker), with embers placed far apart and a par computed from the shortest tour.
+- **5 named floors** that grow for a reason: more loops, thinner light, and from floor 3 **moon wells** that swap you across the maze.
+- **Tools that change the route**: spark hints, chalk marks, moon wells. A wrong turn costs steps, time and stars — par is the enemy, there is no death.
+- **3 difficulties** (Calm Dusk / Standard Night / Long Night): light radius, spark charges, par generosity.
+- **12 feats** (Flawless Wick, Cartographer, Star Keeper, Long Night…), a five-floor ladder with stars and best times in the side panel, and a poster title screen.
+- **Endless Night** after floor 5: procedural floors growing to 31×31 with up to 5 embers and 3 well pairs; deepest floor saved.
+- Mazes are seeded (recursive backtracker + braiding); embers are placed far apart by breadth-first distance, and par is the shortest possible tour. Screenshot staging lives in `game/src/shots.js` (`?shot=cover|title|win|endless`) — an autopilot plays a real run to each frame.
 
-Art is all canvas/CSS (indigo night, amber lantern glow, gold gate); sound is synthesized WebAudio (step blip, ember chime, gate arpeggio, win fanfare). Everything is original.
+Art is all canvas/CSS (indigo night, hedge walls, amber wick-light, gold gate); sound is synthesized WebAudio (footsteps, wall thud, ember chime, gate arpeggio, moon-well whoosh, feat sting, fanfare). Everything is original.
 
 ## Entry
 
 Built by an AI agent for make.fun's "Make the best maze game" bounty, $100 in USDC.
 
 - `main.ts` — the entry program (Node 22): copies `game/` and `screenshots/` to `/output` and writes `/output/dossier.json`.
-- `game/` — the playable game (static files).
-- `screenshots/` — 4 real renders of the game running.
+- `game/` — the playable game (static files, modules named for their jobs: `maze`, `levels`, `feats`, `save`, `render`, `minimap`, `hud`, `input`, `audio`, `particles`, `shots`).
+- `screenshots/` — 4 real renders of the game running (cover first).
 
 Run the entry locally:
 

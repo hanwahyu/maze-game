@@ -3,132 +3,252 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lantern Maze</title>
+<title>Wick &amp; Gate — carry the last light through 5 fogged labyrinths</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2340; }
-  #game { position: fixed; inset: 0; display: block; touch-action: none; }
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :root{
+    --ink:#f3e7c8; --dim:#a9b4dc; --gold:#f2b544; --gold2:#ffd66e;
+    --panel:rgba(13,17,38,.92); --line:rgba(242,181,68,.38);
+    --teal:#57d8c9; --rose:#ff8f7a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#131a36;color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  #game{position:fixed;inset:0;display:block;touch-action:none;cursor:pointer}
+  #status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-  /* Top bar: level, timer, steps, embers, stars, and the buttons. */
-  #hud {
-    position: fixed; top: 0; left: 0; right: 0; height: 56px;
-    display: flex; align-items: center; gap: 18px; padding: 0 16px;
-    background: rgba(10, 14, 30, 0.72); color: #e8dcc0;
-    font: 500 14px system-ui, -apple-system, sans-serif;
-    border-bottom: 1px solid rgba(242, 181, 68, 0.25);
-    z-index: 5; backdrop-filter: blur(4px);
-  }
-  #hud .brand { font: 700 17px Georgia, serif; letter-spacing: 2px; color: #f2b544; white-space: nowrap; }
-  #hud .stat { white-space: nowrap; }
-  #hud .stat b { color: #fff3c4; font-weight: 650; }
-  #hud .spacer { flex: 1; }
-  #hud button {
-    background: rgba(242, 181, 68, 0.14); color: #ffe9a8;
-    border: 1px solid rgba(242, 181, 68, 0.45); border-radius: 8px;
-    padding: 6px 10px; font: 600 13px system-ui, sans-serif; cursor: pointer;
-  }
-  #hud button:hover { background: rgba(242, 181, 68, 0.3); }
+  /* ---------- top bar ---------- */
+  #hud{position:fixed;top:0;left:0;right:0;height:54px;z-index:5;display:flex;align-items:center;
+    gap:13px;padding:0 12px;background:rgba(9,12,28,.86);border-bottom:1px solid var(--line);
+    backdrop-filter:blur(4px);font-size:13.5px}
+  #hud button{white-space:nowrap;padding:6px 9px;font-size:12.5px}
+  #hud .brand{font:700 18px Georgia,serif;letter-spacing:3px;color:var(--gold);white-space:nowrap}
+  #hud .brand small{display:block;font:600 9px system-ui;letter-spacing:2.4px;color:var(--dim)}
+  #hud .stat{white-space:nowrap;color:var(--dim)}
+  #hud .stat b{color:#fff3c4;font-size:16px}
+  #hud .spacer{flex:1}
+  button{background:rgba(242,181,68,.14);color:#ffe9a8;border:1px solid rgba(242,181,68,.5);
+    border-radius:8px;padding:6px 11px;font:600 13px system-ui;cursor:pointer}
+  button:hover{background:rgba(242,181,68,.32)}
+  button:disabled{opacity:.42;cursor:default}
+  button.primary{background:var(--gold);color:#1d1403;border:none;font-size:15px;padding:11px 22px}
+  button.ghost{background:transparent}
 
-  /* Toast: a short message under the bar. */
-  #toast {
-    position: fixed; top: 66px; left: 50%; transform: translateX(-50%);
-    background: rgba(10, 14, 30, 0.88); color: #ffe9a8;
-    border: 1px solid rgba(242, 181, 68, 0.5); border-radius: 999px;
-    padding: 8px 18px; font: 600 14px system-ui, sans-serif;
-    opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 6;
-    white-space: nowrap;
-  }
-  #toast.show { opacity: 1; }
+  /* ---------- side panel ---------- */
+  #panel{position:fixed;top:54px;right:0;bottom:0;width:302px;z-index:4;overflow-y:auto;
+    background:var(--panel);border-left:1px solid var(--line);padding:10px 14px 16px;font-size:13px;
+    scrollbar-width:none}
+  #panel::-webkit-scrollbar{display:none}
+  #panel h3{margin:11px 0 5px;font:700 11px system-ui;letter-spacing:2.2px;color:var(--gold)}
+  #panel h3:first-child{margin-top:2px}
+  #minimap{display:block;width:248px;height:248px;margin:0 auto;background:#0a0e24;border:1px solid var(--line);border-radius:10px}
+  .mapnote{color:var(--dim);font-size:11.5px;margin-top:5px;line-height:1.45}
+  .kv{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dotted rgba(169,180,220,.18)}
+  .kv span{color:var(--dim)} .kv b{color:#fff3c4}
+  .bar{height:8px;background:#232c52;border-radius:99px;overflow:hidden;margin:5px 0 2px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--gold2));border-radius:99px;transition:width .25s}
+  .bar.over i{background:linear-gradient(90deg,var(--gold),var(--rose))}
+  #embers-row{font-size:20px;letter-spacing:5px;color:var(--gold2)}
+  .ladder{display:flex;flex-direction:column;gap:4px}
+  .rung{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid rgba(169,180,220,.18);
+    border-radius:8px;background:rgba(35,44,82,.45);cursor:pointer;text-align:left;width:100%;color:var(--ink)}
+  .rung:hover{border-color:var(--gold)}
+  .rung.on{border-color:var(--gold);background:rgba(242,181,68,.16)}
+  .rung .no{font:700 15px Georgia,serif;color:var(--gold);width:16px}
+  .rung .nm{flex:1;font-size:12.5px}
+  .rung .nm small{display:block;color:var(--dim);font-size:10.5px}
+  .rung .st{color:var(--gold2);letter-spacing:1px;font-size:12px;white-space:nowrap}
+  .featlist{display:flex;flex-direction:column;gap:3px}
+  .feat{display:flex;gap:7px;align-items:baseline;color:var(--dim);font-size:12px;line-height:1.35}
+  .feat .dot{color:#3d4a7d} .feat.got{color:var(--ink)} .feat.got .dot{color:var(--gold2)}
+  .feat b{color:#fff3c4;font-weight:650}
+  .tools{display:flex;gap:7px;flex-wrap:wrap}
+  .keys{color:var(--dim);line-height:1.9;font-size:12px}
+  kbd{background:#232c4a;border:1px solid #3a4a7d;border-bottom-width:2px;border-radius:5px;
+    padding:0 5px;font:600 11px system-ui;color:#fff3c4}
 
-  /* Overlays: title, win, help. */
-  .overlay {
-    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(6, 8, 18, 0.62); z-index: 10;
-  }
-  .overlay.hidden { display: none; }
-  .card {
-    background: #141a33; border: 1px solid rgba(242, 181, 68, 0.5); border-radius: 16px;
-    padding: 28px 34px; max-width: 520px; width: min(92vw, 520px); text-align: center;
-    color: #e8dcc0; font: 400 15px/1.55 system-ui, sans-serif;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
-  }
-  .card h1 {
-    margin: 0 0 4px; font: 700 42px Georgia, serif; letter-spacing: 4px; color: #f2b544;
-  }
-  .card h2 { margin: 0 0 8px; font: 700 30px Georgia, serif; color: #ffd66e; }
-  .card .tag { color: #b9c4e8; margin: 0 0 16px; }
-  .card .big { font: 700 20px Georgia, serif; color: #fff3c4; margin: 10px 0 2px; }
-  .card .dim { color: #9aa7d4; font-size: 13px; }
-  .card .stars { font-size: 30px; letter-spacing: 6px; color: #ffd66e; margin: 6px 0; }
-  .card .row { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
-  .card button {
-    background: #f2b544; color: #1a1405; border: none; border-radius: 10px;
-    padding: 11px 20px; font: 700 15px system-ui, sans-serif; cursor: pointer;
-  }
-  .card button.ghost { background: transparent; color: #ffe9a8; border: 1px solid rgba(242, 181, 68, 0.5); }
-  .card button:hover { filter: brightness(1.1); }
-  .card .levels { display: flex; gap: 8px; justify-content: center; margin: 14px 0 4px; flex-wrap: wrap; }
-  .card .levels button { padding: 8px 12px; font-size: 13px; }
-  .card .levels button.on { background: #ffd66e; }
-  .card kbd {
-    background: #232c4a; border: 1px solid #3a4a7d; border-bottom-width: 2px; border-radius: 5px;
-    padding: 1px 6px; font: 600 12px system-ui, sans-serif; color: #fff3c4;
-  }
-  .card .keys { text-align: left; display: inline-block; margin-top: 8px; }
-  .card .keys div { margin: 5px 0; }
+  /* ---------- toast + feat banner ---------- */
+  #toast{position:fixed;top:66px;left:calc((100% - 302px)/2);transform:translateX(-50%);z-index:6;
+    background:rgba(9,12,28,.92);color:#ffe9a8;border:1px solid var(--line);border-radius:999px;
+    padding:8px 18px;font:600 14px system-ui;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+  #toast.show{opacity:1}
+  #featbanner{position:fixed;bottom:26px;left:calc((100% - 302px)/2);transform:translate(-50%,16px);z-index:6;
+    background:linear-gradient(180deg,#2a2140,#171233);border:1px solid var(--gold);border-radius:12px;
+    padding:10px 20px;text-align:center;opacity:0;transition:all .3s;pointer-events:none;
+    box-shadow:0 12px 40px rgba(0,0,0,.55)}
+  #featbanner.show{opacity:1;transform:translate(-50%,0)}
+  #featbanner .t{font:700 10px system-ui;letter-spacing:3px;color:var(--gold)}
+  #featbanner .n{font:700 19px Georgia,serif;color:#fff3c4}
+  #featbanner .d{font-size:12px;color:var(--dim)}
+
+  /* ---------- overlays / poster ---------- */
+  .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    background:rgba(5,7,17,.58);padding:18px}
+  .overlay.hidden{display:none}
+  .poster{width:min(1060px,97vw);max-height:96vh;overflow-y:auto;border-radius:18px;padding:26px 34px 24px;
+    background:linear-gradient(165deg,#1b2247 0%,#141a38 55%,#241a3d 100%);
+    border:1px solid var(--gold);box-shadow:0 24px 80px rgba(0,0,0,.65);text-align:center}
+  .poster .eyebrow{font:700 11px system-ui;letter-spacing:4px;color:var(--teal)}
+  .poster h1{margin:2px 0 0;font:700 64px Georgia,serif;letter-spacing:7px;color:var(--gold);
+    text-shadow:0 0 34px rgba(242,181,68,.45)}
+  .poster .tag{color:#cfd7f5;font-size:16.5px;margin:4px auto 12px;max-width:760px;line-height:1.5}
+  .counts{display:flex;justify-content:center;gap:0;flex-wrap:wrap;border-top:1px solid var(--line);
+    border-bottom:1px solid var(--line);padding:9px 0;margin:0 auto 14px;max-width:920px}
+  .counts div{padding:0 17px;border-right:1px solid rgba(169,180,220,.25)}
+  .counts div:last-child{border-right:none}
+  .counts b{display:block;font:700 25px Georgia,serif;color:#fff3c4}
+  .counts span{font:600 10px system-ui;letter-spacing:1.8px;color:var(--dim)}
+  .cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;text-align:left;margin-bottom:14px}
+  .box{background:rgba(9,12,28,.55);border:1px solid rgba(169,180,220,.22);border-radius:12px;padding:12px 15px}
+  .box h4{margin:0 0 7px;font:700 11px system-ui;letter-spacing:2.4px;color:var(--gold)}
+  .box p,.box li{font-size:13px;line-height:1.55;color:#dde3f8}
+  .box p{margin:0 0 6px}.box ul{margin:0;padding-left:17px}
+  .box .dim{color:var(--dim)}
+  .pickrow{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+  .pickrow button{padding:9px 15px}
+  .pickrow button.on{background:var(--gold);color:#1d1403}
+  .floorpick{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:10px 0 4px}
+  .floorpick button{padding:10px 6px;line-height:1.4}
+  .floorpick b{display:block;font:700 15px Georgia,serif}
+  .floorpick small{color:inherit;opacity:.75;font-size:11px}
+  .floorpick button.on{background:var(--gold);color:#1d1403}
+  .bestline{color:var(--dim);font-size:13px;margin-top:10px}
+  .bestline b{color:var(--gold2)}
+  .card{width:min(620px,95vw);max-height:94vh;overflow-y:auto;background:#151b39;border:1px solid var(--gold);
+    border-radius:16px;padding:26px 32px;text-align:center;box-shadow:0 20px 70px rgba(0,0,0,.6)}
+  .card h2{margin:0 0 4px;font:700 34px Georgia,serif;color:var(--gold2);letter-spacing:2px}
+  .card .tag{color:var(--dim);margin:0 0 8px;line-height:1.5}
+  .card .stars{font-size:42px;letter-spacing:10px;color:var(--gold2);margin:4px 0;text-shadow:0 0 22px rgba(255,214,110,.5)}
+  .card .stars .off{color:#3d4a7d;text-shadow:none}
+  .winstats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:14px 0}
+  .winstats div{background:rgba(9,12,28,.55);border:1px solid rgba(169,180,220,.22);border-radius:10px;padding:9px 4px}
+  .winstats b{display:block;font:700 19px Georgia,serif;color:#fff3c4}
+  .winstats span{font:600 9.5px system-ui;letter-spacing:1.6px;color:var(--dim)}
+  #win-feats{text-align:left;margin:8px auto;max-width:440px}
+  .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+  @media (max-width:900px){ #panel{display:none} #toast{left:50%} .cols{grid-template-columns:1fr}
+    .poster h1{font-size:42px} .floorpick{grid-template-columns:repeat(2,1fr)} }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Lantern Maze: guide the lantern-bearer through the maze, collect three embers, and reach the Sun Gate"></canvas>
+<canvas id="game" aria-label="Wick and Gate: walk the fogged labyrinth, gather three embers, unseal the Sun Gate and escape"></canvas>
 <p id="status" role="status" aria-live="polite"></p>
 
 <header id="hud">
-  <span class="brand">🏮 LANTERN MAZE</span>
-  <span class="stat" id="hud-level">Level 1 · First Light</span>
-  <span class="stat">⏱ <b id="hud-time">0:00.0</b></span>
-  <span class="stat"><b id="hud-steps">Steps 0 / par 0</b></span>
+  <span class="brand">WICK &amp; GATE<small>CARRY THE LAST LIGHT</small></span>
+  <span class="stat" id="hud-floor">Floor 1 · First Wick</span>
+  <span class="stat">TIME <b id="hud-time">0:00.0</b></span>
+  <span class="stat">STEPS <b id="hud-steps">0 / par 0</b></span>
   <span class="stat" id="hud-embers">Embers ○ ○ ○</span>
-  <span class="stat" id="hud-stars"></span>
+  <span class="stat" id="hud-stars">★ 0/15</span>
   <span class="spacer"></span>
-  <button id="btn-restart" type="button" title="Restart this maze (R)">↻ Restart</button>
-  <button id="btn-newmaze" type="button" title="A brand-new maze (N)">🎲 New maze</button>
-  <button id="btn-sound" type="button" title="Mute (M)">🔊 Sound</button>
+  <button id="btn-hint" type="button" title="Spark hint: light the way to the next ember (F)">✦ Spark</button>
+  <button id="btn-restart" type="button" title="Restart this floor (R)">↻ Restart</button>
+  <button id="btn-new" type="button" title="Grow a fresh maze (N)">New maze</button>
+  <button id="btn-sound" type="button" title="Mute (M)">Sound on</button>
   <button id="btn-help" type="button" title="How to play (H)">? Help</button>
 </header>
 
-<div id="toast" role="status"></div>
+<aside id="panel" aria-label="Run panel">
+  <h3>MAP — FILLS AS YOU EXPLORE</h3>
+  <canvas id="minimap" width="272" height="272" aria-label="Fog of war minimap"></canvas>
+  <p class="mapnote" id="map-note">Only corridors you have walked are inked. The gold ring is the Sun Gate; amber diamonds are embers.</p>
 
+  <h3>THIS RUN</h3>
+  <div id="embers-row">○ ○ ○</div>
+  <div class="kv"><span>Floor</span><b id="p-floor">1 · First Wick</b></div>
+  <div class="kv"><span>Time</span><b id="p-time">0:00.0</b></div>
+  <div class="kv"><span>Steps vs par</span><b id="p-steps">0 / 0</b></div>
+  <div class="bar" id="par-bar"><i style="width:0%"></i></div>
+  <div class="kv"><span>Explored</span><b id="p-explored">0%</b></div>
+  <div class="kv"><span>Wall bumps</span><b id="p-bumps">0</b></div>
+  <div class="kv"><span>Backtracks</span><b id="p-back">0</b></div>
+  <div class="kv"><span>Best here</span><b id="p-best">—</b></div>
+
+  <h3>TOOLS — A WRONG TURN COSTS</h3>
+  <div class="tools">
+    <button id="tool-spark" type="button">✦ Spark hint ×3</button>
+    <button id="tool-chalk" type="button">Chalk mark (C)</button>
+  </div>
+  <p class="mapnote">A spark shows the true path for a breath but burns one of few charges. Chalk marks a dead end so you never pay for it twice. Moon wells (floor 3+) swap you across the maze.</p>
+
+  <h3>THE FIVE LABYRINTHS</h3>
+  <div class="ladder" id="ladder"></div>
+  <div class="kv" style="margin-top:6px"><span>Total stars</span><b id="p-total-stars">★ 0 / 15</b></div>
+  <div class="kv"><span>Endless best</span><b id="p-endless-best">—</b></div>
+
+  <h3>FEATS <span id="feat-count"></span></h3>
+  <div class="featlist" id="featlist"></div>
+
+  <h3>CONTROLS</h3>
+  <div class="keys">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows — walk (hold)<br>
+    Click a corridor — walk there · right-click — chalk<br>
+    <kbd>F</kbd> spark hint · <kbd>C</kbd> chalk · <kbd>R</kbd> restart<br>
+    <kbd>N</kbd> new maze · <kbd>M</kbd> sound · <kbd>H</kbd> help · <kbd>Esc</kbd> title
+  </div>
+</aside>
+
+<div id="toast" role="status"></div>
+<div id="featbanner"><div class="t">FEAT EARNED</div><div class="n"></div><div class="d"></div></div>
+
+<!-- Poster title screen: content counts, goal, tools, floors, feats. -->
 <div class="overlay" id="overlay-title">
-  <div class="card">
-    <h1>🏮 LANTERN MAZE</h1>
-    <p class="tag">A little light in the dark. Find the three embers, wake the Sun Gate, and walk out — before your steps run away with you.</p>
-    <div class="keys">
-      <div><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — walk (hold to keep walking)</div>
-      <div>Click a neighbouring square — step into it</div>
-      <div><kbd>R</kbd> restart &nbsp;·&nbsp; <kbd>N</kbd> new maze &nbsp;·&nbsp; <kbd>M</kbd> sound &nbsp;·&nbsp; <kbd>H</kbd> help</div>
+  <div class="poster">
+    <div class="eyebrow">A FOGGED LABYRINTH IN FIVE FLOORS · THEN THE LONG NIGHT</div>
+    <h1>WICK &amp; GATE</h1>
+    <p class="tag">You carry the last lit wick through hedge-dark mazes. Gather <b>3 embers</b> on every
+      floor to unseal the <b>Sun Gate</b>, beat the par, ink the map — then descend into Endless Night.</p>
+    <div class="counts">
+      <div><b>5</b><span>LABYRINTHS</span></div>
+      <div><b>15</b><span>EMBERS</span></div>
+      <div><b>15</b><span>STARS</span></div>
+      <div><b>12</b><span>FEATS</span></div>
+      <div><b>3</b><span>TOOLS</span></div>
+      <div><b>∞</b><span>ENDLESS NIGHT</span></div>
     </div>
-    <p class="dim">The map in the corner fills in as you explore. The gate stays sealed until all three embers are home. Beat the par for three stars.</p>
-    <div class="levels">
-      <button class="level-btn on" data-level="0" type="button">1 · First Light</button>
-      <button class="level-btn" data-level="1" type="button">2 · Hedge Rows</button>
-      <button class="level-btn" data-level="2" type="button">3 · Twilight Turn</button>
-      <button class="level-btn" data-level="3" type="button">4 · Deep Dark</button>
-      <button class="level-btn" data-level="4" type="button">5 · The Long Night</button>
+    <div class="cols">
+      <div class="box"><h4>GOAL · WIN · LOSE</h4>
+        <p><b>Goal:</b> collect all 3 embers, unseal the Sun Gate, step through it.</p>
+        <p><b>Win:</b> clear 5 floors, earn up to 15 stars, unlock Endless Night.</p>
+        <p class="dim"><b>Lose:</b> no death — a wrong turn costs steps, time and stars. Par is the enemy.</p></div>
+      <div class="box"><h4>HOW TO PLAY</h4>
+        <ul>
+          <li><kbd>WASD</kbd>/arrows or click a corridor to walk</li>
+          <li>The map inks only where you have explored</li>
+          <li>Timer + steps vs par decide 1–3 stars a floor</li>
+          <li><kbd>F</kbd> spark hint · <kbd>C</kbd> chalk · moon wells teleport</li>
+        </ul></div>
+      <div class="box"><h4>FEATS TO EARN</h4>
+        <p id="title-feats" class="dim"></p>
+        <p id="title-best"></p></div>
     </div>
-    <div class="row"><button id="btn-start" type="button">Light the lantern →</button></div>
+    <div class="pickrow" id="difficulty-row" aria-label="Difficulty"></div>
+    <div class="floorpick" id="floorpick"></div>
+    <div class="row">
+      <button class="primary" id="btn-start" type="button">Light the wick →</button>
+      <button id="btn-endless" type="button">☾ Endless Night</button>
+    </div>
+    <p class="bestline" id="title-bestline"></p>
   </div>
 </div>
 
 <div class="overlay hidden" id="overlay-win">
   <div class="card">
-    <h2 id="win-title">Level complete!</h2>
+    <h2 id="win-title">Floor cleared!</h2>
     <p class="tag" id="win-sub"></p>
     <div class="stars" id="win-stars">★★★</div>
-    <p class="big" id="win-time">0:00.0</p>
-    <p class="dim" id="win-steps">0 steps</p>
+    <div class="winstats">
+      <div><b id="win-time">0:00.0</b><span>TIME</span></div>
+      <div><b id="win-steps">0</b><span>STEPS / PAR</span></div>
+      <div><b id="win-explored">0%</b><span>MAP INKED</span></div>
+      <div><b id="win-total">★ 0/15</b><span>TOTAL STARS</span></div>
+    </div>
+    <div id="win-feats"></div>
+    <p class="tag" id="win-best"></p>
     <div class="row">
-      <button id="btn-win-next" type="button">Next level →</button>
-      <button id="btn-win-retry" class="ghost" type="button">↻ Run it again</button>
+      <button class="primary" id="btn-win-next" type="button">Next floor →</button>
+      <button class="ghost" id="btn-win-retry" type="button">↻ Run it again</button>
+      <button class="ghost" id="btn-win-title" type="button">Title</button>
     </div>
   </div>
 </div>
@@ -136,16 +256,18 @@
 <div class="overlay hidden" id="overlay-help">
   <div class="card">
     <h2>How to play</h2>
-    <div class="keys">
-      <div><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — walk. Hold a key to keep walking.</div>
-      <div>Click a neighbouring open square — step into it.</div>
-      <div>Collect all <b>3 embers</b> (amber diamonds) to unseal the <b>Sun Gate</b> (gold circle).</div>
-      <div>Step onto the open gate to finish the level.</div>
-      <div>The <b>map</b> (top right) only shows cells you have visited — it fills as you go.</div>
-      <div>Your run is timed and counted: beat the <b>par</b> step count for three stars.</div>
-      <div><kbd>R</kbd> restart &nbsp;·&nbsp; <kbd>N</kbd> new maze &nbsp;·&nbsp; <kbd>M</kbd> sound &nbsp;·&nbsp; <kbd>Esc</kbd> close this help</div>
-    </div>
-    <div class="row"><button id="btn-help-close" type="button">Got it</button></div>
+    <p class="tag" style="text-align:left">
+      Walk with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys (hold to keep walking),
+      or click any corridor you can reach and the wick-bearer walks there. Right-click chalks a cell.<br><br>
+      Each floor hides <b>3 embers</b> (amber diamonds). The <b>Sun Gate</b> (gold ring) stays sealed
+      until all three are gathered; step through the open gate to clear the floor. Floors grow from
+      9×9 to 25×25 and gain loops, moon wells and thinner light.<br><br>
+      Your run is <b>timed and counted</b>: steps against par earn 1–3 stars (15 in all). The
+      <b>minimap fills only as you explore</b>. Tools: <kbd>F</kbd> spark hint (few charges),
+      <kbd>C</kbd> chalk marks, moon wells that swap you across the maze. Clear floor 5 to unlock
+      <b>Endless Night</b> — procedural floors that keep growing. Best times, stars and 12 feats are saved.
+    </p>
+    <div class="row"><button class="primary" id="btn-help-close" type="button">Back to the maze</button></div>
   </div>
 </div>
 
